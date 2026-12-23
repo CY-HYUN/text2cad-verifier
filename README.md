@@ -78,6 +78,9 @@ Expected sizes: 132 of 151 parts got a size from both descriptions, and the two 
 - **Timeouts were the machine, not the model.** The first checks ran while another job held the CPU: 66 programs
   timed out at 60 s, and 64 of them ran fine when re-run alone with a 180 s limit (`t2c.py recheck`). The table uses
   the re-run results; a run that still timed out at 180 s counts as a failure.
+- **One failure is the kernel's.** `L2_35` asks for two 20 mm bores whose axes are 10 mm apart. Cut in the order X, Y
+  the solid is not valid; cut in the order Y, X it is, with the right volume. Both Opus programs were correct, and the
+  table counts them as failures.
 - **Cost.** 7 batches, about 0.30 M input and 0.45 M output tokens, about $5 at Batch API prices.
 - **Files.** `results/<batch id>/` holds each run's generated programs, `verify.jsonl` (one row per program) and
   usage; the spec batch holds `spec.json`. `uv run python t2c.py report results/<generation> results/<repair>`
@@ -88,9 +91,16 @@ after repair is measured by the same check that guided it. It shows the model ca
 repaired part is right in every other feature. A run failure fixed after repair is a stronger signal, because the
 feedback only quoted the error.
 
+One repair shows it. `L2_1` (geo) matches its 50 x 50 x 50 box only because four loose splinters, 0.1 mm thick, stand
+at the corners; the body is 33.5 x 33.5 x 50. Counted by the shape, the geo repair fixed 9 of 11 and left 1 of 119
+sizes wrong.
+
 ## Limits
 
-- The size verifier checks one thing: the overall box. A part with the right box and a missing hole passes it.
+- The size verifier checks one thing: the overall box. `t2c.py report` therefore also lists parts in several pieces
+  whose text asks for one, and a wrong number or diameter of round holes where both texts fix it (125 of 151 parts,
+  `data/features.json`, read from the texts by a model). The position and depth of a hole, slots and pockets are still
+  not checked.
 - The expected size is a model's reading of the text, not a measurement. Agreement between two separately written
   descriptions makes a misreading less likely, not impossible. A hand check of six agreed sizes, two per level,
   found all six right (seed 20261008).

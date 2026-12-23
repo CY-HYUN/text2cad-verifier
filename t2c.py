@@ -110,8 +110,69 @@ def safety_problem(src: str) -> str | None:
 
 
 CHECKER = r'''
-import json, sys
+import json, math, sys
 import cadquery as cq
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+
+def round_holes(shape):
+    """Every round hole as the diameters of its walls in mm, bore first: (8.0,) is plain, (8.0, 16.0) counterbored.
+
+    A hole is one cylindrical opening of one solid, through or blind, whose wall covers more than 18 of 36
+    sectors, about 190 degrees. So slot ends, pocket corners and fillets do not count, and a bore with a keyway or two
+    overlapping holes do. Walls on one axis
+    are one hole unless a gap longer than the bore lies between them. Limits: a wall stored as a spline is not seen, the
+    cone of a countersink is not listed, and a closed cavity counts as a hole.
+    """
+    return sorted(h for solid in shape.Solids() for h in holes_of(walls_by_axis(solid)))
+
+
+def walls_by_axis(solid):
+    axes = []  # (direction, the axis point nearest the origin, walls, hubs); a wall is (from, to, radius, sectors)
+    for f in solid.Faces():
+        if f.geomType() != "CYLINDER":
+            continue
+        s = BRepAdaptor_Surface(f.wrapped)
+        u0, u1, v0, v1 = f.uvBounds()
+        axis, r = s.Cylinder().Axis(), round(s.Cylinder().Radius(), 3)
+        o, d = cq.Vector(axis.Location()), cq.Vector(axis.Direction())
+        if next(c for c in d.toTuple() if abs(c) > 1e-6) < 0:
+            d = -d
+        foot = o - d * o.dot(d)
+        at = d.toTuple(), foot.toTuple()  # plain numbers: a part may have thousands of walls
+        walls, hubs = next((a[2:] for a in axes if math.dist(a[0], at[0]) < 1e-4 and math.dist(a[1], at[1]) < 1e-2), (None, None))
+        if walls is None:
+            axes.append((*at, walls := [], hubs := []))
+        ends = sorted(cq.Vector(s.Value(u0, v)).dot(d) for v in (v0, v1))
+        n, p = f.normalAt((u0 + u1) / 2, (v0 + v1) / 2)
+        if n.dot(p - foot - d * p.dot(d)) >= 0:  # the wall faces away from its axis: a boss, a shaft or an outer round
+            hubs.append((*ends, r))
+            continue
+        e1 = d.cross(cq.Vector(1, 0, 0) if abs(d.x) < 0.9 else cq.Vector(0, 1, 0)).normalized()
+        e2, k = d.cross(e1), max(1, round(math.degrees(u1 - u0) / 10))
+        rim = [cq.Vector(s.Value(u0 + (i + 0.5) * (u1 - u0) / k, v0)) - foot for i in range(k)]
+        walls.append((*ends, r, {int(math.degrees(math.atan2(q.dot(e2), q.dot(e1))) // 10) for q in rim}))
+    return axes
+
+
+def holes_of(axes):
+    holes = []
+    for _, _, walls, hubs in axes:
+        groups = []
+        for w in sorted(walls, key=lambda w: w[:3]):
+            if any(a < (w[0] + w[1]) / 2 < b and r < w[2] for a, b, r in hubs):  # a ring groove round a hub
+                continue
+            if groups and w[0] - max(g[1] for g in groups[-1]) <= 2 * min(g[2] for g in groups[-1]):
+                groups[-1].append(w)
+            else:
+                groups.append([w])
+        for g in groups:  # 36 sectors of 10 degrees: a slot end covers 18
+            radii = [r for r in sorted({w[2] for w in g}) if len(set().union(*(w[3] for w in g if w[2] == r))) > 18]
+            if radii:
+                holes.append(tuple(round(2 * r, 3) for r in radii))
+    return holes
+
+
 ns = {"cq": cq, "__name__": "generated"}
 src = open(sys.argv[1], encoding="utf-8").read()
 out = {}
@@ -138,6 +199,11 @@ try:
         out.update(stage="geometry", error="non-positive volume")
 except Exception as e:
     out = {"stage": "geometry", "error": f"{type(e).__name__}: {e}"[:400]}
+if out["stage"] == "ok":
+    try:
+        out["holes"] = round_holes(shape)
+    except Exception as e:  # a reading that fails must not turn a good part into a failed one
+        out["holes_error"] = f"{type(e).__name__}: {e}"[:200]
 print(json.dumps(out))
 '''
 
@@ -173,6 +239,13 @@ SPEC_SYSTEM = (
 def dims_close(got, exp) -> bool:
     """Extents compared sorted, so the part may lie in any orientation; 2% or 0.5 mm per axis."""
     return all(abs(g - e) <= max(0.5, 0.02 * e) for g, e in zip(sorted(got), sorted(exp)))
+
+
+def holes_close(got, exp) -> bool:
+    """The right number of round holes, and each stated diameter among their walls; 2% or 0.1 mm per diameter."""
+    walls = [d for hole in got for d in set(hole)]
+    return len(got) == exp["n"] and all(
+        sum(abs(w - float(d)) <= max(0.1, 0.02 * float(d)) for w in walls) >= k for d, k in exp["d"].items())
 
 
 def spec_merge(run: Path) -> dict:
@@ -313,6 +386,17 @@ def rows_of(run: Path) -> dict:
     return {r["id"]: r for r in map(json.loads, (run / "verify.jsonl").read_text(encoding="utf-8").splitlines())}
 
 
+def feature_check(rows: dict) -> dict:
+    """What the size check cannot see, judged from the stored measurements: a part in several pieces although its text
+    asks for one, and a wrong number or diameter of round holes. repair() is not told, so this stays independent of it."""
+    read = json.loads((ROOT / "data" / "features.json").read_text(encoding="utf-8"))
+    ok = [r for r in rows.values() if r["stage"] == "ok"]
+    counted = [r for r in ok if "holes" in r and r["id"] in read["holes"]]
+    return {"built": len(ok), "pieces": [r["id"] for r in ok if r["solids"] > 1 and r["id"] not in read["several_bodies"]],
+            "counted": len(counted), "holes": [r["id"] for r in counted if not holes_close(r["holes"], read["holes"][r["id"]])],
+            "unread": [r["id"] for r in ok if "holes_error" in r]}
+
+
 def summary(name: str, rows: dict) -> None:
     by = {}
     for r in rows.values():
@@ -325,6 +409,9 @@ def summary(name: str, rows: dict) -> None:
     print(f"{name}: invalid {tot['invalid']}/{tot['n']} | size match {tot['match']}/{tot['checked']} of the parts "
           f"with an agreed expected size |", {k: f"inv {b['invalid']}/{b['n']}, match {b['match']}/{b['checked']}"
                                                for k, b in sorted(by.items())})
+    f = feature_check(rows)
+    print(f"  in several pieces {len(f['pieces'])}/{f['built']} {f['pieces']} | round holes " + (
+        f"wrong {len(f['holes'])}/{f['counted']} {f['holes']}, not read {f['unread']}" if f["counted"] else "not measured"))
 
 
 def report(base: Path, repaired: Path | None = None) -> None:
@@ -380,6 +467,24 @@ def main() -> int:
         ids = [i for i, _ in prompts("pro", None)]
         assert len(ids) == len(set(ids)) == 151, (len(ids), len(set(ids)))
         assert dims_close([30, 10, 20], [10.1, 20, 29.5]) and not dims_close([10, 20, 30], [10, 20, 40])
+        jig = run_program(  # two counterbored holes, a keyed bore and a cross hole in four pieces; not holes: slot, ring groove, rounds
+            "import cadquery as cq\n"
+            "p = cq.Workplane().box(100, 60, 20).edges('|Z').fillet(8)\n"
+            "p = p.faces('>Z').workplane().pushPoints([(-35, 0), (35, 0)]).cboreHole(6, 12, 4)\n"
+            "p = p.cut(cq.Workplane().center(0, 20).slot2D(30, 8).extrude(20, both=True))\n"
+            "p = p.cut(cq.Workplane().circle(10).extrude(20, both=True)).cut(cq.Workplane().box(4, 10, 40).translate((0, 10, 0)))\n"
+            "p = p.cut(cq.Workplane(origin=(0, -20, 5)).circle(8).circle(4).extrude(20))\n"
+            "result = p.cut(cq.Workplane('YZ').circle(2).extrude(60, both=True))")
+        assert jig["holes"] == [[4.0]] * 4 + [[6.0, 12.0]] * 2 + [[20.0]], jig
+        halves = run_program("import cadquery as cq\nresult = cq.Workplane().box(20, 20, 10).faces('>Z').workplane().hole(10)"
+                             ".cut(cq.Workplane().box(1, 30, 20))")
+        assert (halves["solids"], halves["holes"]) == (2, []), halves
+        assert holes_close(jig["holes"], {"n": 7, "d": {"6": 2, "12": 2}}) and not holes_close(jig["holes"][:6], {"n": 7, "d": {}})
+        assert not holes_close(jig["holes"], {"n": 7, "d": {"8": 1}})
+        rows = {"L1_2": {**jig, "id": "L1_2"}, "L1_4": {**halves, "id": "L1_4"}}  # L1_2 asks for one hole, L1_4 for one body
+        assert feature_check(rows) == {"built": 2, "pieces": ["L1_4"], "counted": 2, "holes": ["L1_2"], "unread": []}
+        asked = json.loads((ROOT / "data" / "features.json").read_text(encoding="utf-8"))["holes"]["L1_25"]
+        assert holes_close([[10.0, 20.0]], asked) and not holes_close([[10.0]], asked), asked  # the counterbore left out
         garbled = {s: {cid for cid, t in prompts(s, None) if "�" in t} for s in ("pro", "geo")}
         fixed = {s: {cid for cid, _ in fix_encoding_rows(s, None)} for s in ("pro", "geo")}
         assert fixed == garbled and (len(fixed["pro"]), len(fixed["geo"])) == (30, 12), {s: len(v) for s, v in fixed.items()}

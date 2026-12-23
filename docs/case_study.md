@@ -23,7 +23,9 @@ CadQuery code through the Message Batches API. Every program runs in its own pro
 | After one repair round | 1 of 151 | 0 of 119 |
 
 The repeat run is the noise floor: two failures and one size mismatch either way. One repair round, with the
-verifier's message as feedback, fixed 6 of 7 failures. On the geometric descriptions it fixed 10 of 11.
+verifier's message as feedback, fixed 6 of 7 failures. On the geometric descriptions it fixed 10 of 11. That is counted
+by the two checks: one of the ten, `L2_1`, has the right box and a wrong shape (four loose splinters at the corners), so
+by the shape it is 9.
 
 **What went wrong along the way, and what it taught.**
 
@@ -48,7 +50,8 @@ Opus 5.5 readings of `results/msgbatch_01JJL4qEqYR94drqWV24gQ5h/spec.json`, for 
 every timeout re-run alone at 180 s, and one repair round by the model that wrote the program. New runs:
 `t2c.py submit --style pro --model claude-sonnet-5-5` (or `claude-haiku-4-5-20251001`).
 
-**Generators.** Run failures are of 151; size mismatches are of the parts with an agreed size that ran.
+**Generators.** Run failures are of 151; size mismatches are of the parts with an agreed size that ran. Repairs are
+counted by the same two checks, so the 10 of 11 for Opus on geo holds `L2_1`, which passes them with a wrong shape.
 
 | Generator | Style | Generation batch | Run failures | Size mismatches | Repair batch (sent) | Fixed in one round | After repair: failures, mismatches | Cost |
 |---|---|---|---|---|---|---|---|---|
