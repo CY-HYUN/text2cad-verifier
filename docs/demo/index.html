@@ -11,19 +11,21 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" media="(prefers-color-scheme: dark)">
 <style>
   :root {
-    --bg: #f7f7f5; --surface: #ffffff; --surface-2: #f1f1ee; --fg: #16171a; --muted: #62646b; --faint: #9a9ca3;
+    --bg: #f7f7f5; --surface: #ffffff; --surface-2: #f1f1ee; --fg: #16171a; --muted: #62646b; --faint: #6a6c73;
     --line: #e4e4e0; --accent: #2b59c3; --accent-soft: #e8eefb; --ok: #1d7a43; --ok-soft: #e4f3ea; --bad: #b42318; --bad-soft: #fcebea;
-    --warn: #9a6700; --warn-soft: #fbf3dc; --shadow: 0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06); --radius: 14px;
+    --warn: #986500; --warn-soft: #fbf3dc; --shadow: 0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06); --radius: 14px;
   }
   @media (prefers-color-scheme: dark) { :root {
-    --bg: #0f1013; --surface: #17181c; --surface-2: #1e2025; --fg: #ececef; --muted: #a2a4ab; --faint: #6d7078;
+    --bg: #0f1013; --surface: #17181c; --surface-2: #1e2025; --fg: #ececef; --muted: #a2a4ab; --faint: #8a8d95;
     --line: #2a2c32; --accent: #86a8ff; --accent-soft: #1d2640; --ok: #5bd18a; --ok-soft: #14291d; --bad: #ff8a80; --bad-soft: #321716;
     --warn: #e7b952; --warn-soft: #2e2512; --shadow: none; } }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
   a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
   code, pre, .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
+  code { overflow-wrap: anywhere; }
+  @media (prefers-color-scheme: light) { .hljs-built_in, .hljs-symbol { color: #b84a00; } .hljs-comment { color: #5f6873; } }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
   header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
   header.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
@@ -64,7 +66,7 @@
   .search { width: 100%; border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 10px; padding: 8px 10px; font: 14px Inter, sans-serif; }
   .chk { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
   .list { overflow-y: auto; padding: 6px; }
-  .item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; cursor: pointer; font-size: 14px; }
+  .item { width: 100%; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; cursor: pointer; font-size: 14px; }
   .item:hover { background: var(--surface-2); } .item.on { background: var(--accent-soft); }
   .item .id { font: 500 13px "JetBrains Mono", monospace; min-width: 70px; }
   .item .lv { font-size: 12px; color: var(--faint); margin-left: auto; }
@@ -112,6 +114,7 @@
   .doc .src { margin-top: 40px; font-size: 13px; color: var(--faint); border-top: 1px solid var(--line); padding-top: 14px; }
   @media (max-width: 700px) { .pagetabs a { padding: 6px 8px; font-size: 13px; } .pagetabs a.ext { display: none; } }
   @media (max-width: 960px) { .stats { grid-template-columns: repeat(2, 1fr); } .explorer { grid-template-columns: 1fr; } .side { position: static; max-height: 380px; } .grid2 { grid-template-columns: 1fr; } .limits { grid-template-columns: 1fr; } nav { display: none; } }
+  ::placeholder { color: var(--faint); opacity: 1; }
 </style>
 </head>
 <body>
@@ -377,7 +380,7 @@ $5.29; the 7 Opus batches of 2026-10-08, the same way, to $5.14.
   <section id="results">
     <h2>Results</h2>
     <p class="sub">Counted in your browser from the committed verdicts; the same numbers as the README table.</p>
-    <div class="card" id="restable"></div>
+    <div class="card" id="restable" style="overflow-x: auto"></div>
   </section>
 
   <section id="explore">
@@ -388,7 +391,7 @@ $5.29; the 7 Opus batches of 2026-10-08, the same way, to $5.14.
         <div class="filters">
           <div class="seg" id="styleSeg"><button data-v="pro" class="on">pro prompts</button><button data-v="geo">geo prompts</button></div>
           <div class="seg" id="levelSeg"><button data-v="" class="on">All</button><button data-v="L1">L1</button><button data-v="L2">L2</button><button data-v="L3">L3</button></div>
-          <input class="search" id="search" placeholder="Search id or prompt text">
+          <input class="search" id="search" aria-label="Search id or prompt text" placeholder="Search id or prompt text">
           <label class="chk"><input type="checkbox" id="onlyfail"> Only parts the first attempt got wrong (these have a repaired program)</label>
         </div>
         <div class="list" id="list"></div>
@@ -517,7 +520,7 @@ function renderList() {
   const rows = ids.filter(p => (!S.level || p.startsWith(S.level + "_")) && (!S.only || firstWrong(S.style, p)) &&
     (!q || p.toLowerCase().includes(q) || (D.prompts[S.style][p] || "").toLowerCase().includes(q)));
   $("list").innerHTML = rows.map(p => { const j = judge(D.gen[S.style].verdict[p], expected(p));
-    return `<div class="item${p === S.pid ? " on" : ""}" data-p="${p}"><span class="dots"><span class="dot ${j.run}"></span><span class="dot ${j.size}"></span></span><span class="id">${p}</span><span class="lv">${p.split("_")[0]}</span></div>`; }).join("");
+    return `<button type="button" class="item${p === S.pid ? " on" : ""}" data-p="${p}"><span class="dots"><span class="dot ${j.run}"></span><span class="dot ${j.size}"></span></span><span class="id">${p}</span><span class="lv">${p.split("_")[0]}</span></button>`; }).join("");
   $("count").textContent = `${rows.length} of ${ids.length} parts · dots: execution, size (first attempt)`;
   if (!rows.includes(S.pid)) select(rows[0]);
 }
