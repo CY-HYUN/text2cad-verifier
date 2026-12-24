@@ -149,7 +149,8 @@ Two verifiers, run on every generated program:
    separately from the two descriptions the dataset gives for every part (`pro_prompt_en`, a step-by-step modelling
    procedure, and `geo_prompt_en`, a geometric description). A part gets an expected size only when the two
    readings agree within 2% or 0.5 mm per axis. The generated solid's bounding box is then compared with it, with
-   the axes sorted, so the part may lie in any orientation.
+   the axes sorted, so it does not matter which axis is the long one. A block turned by 45 degrees has a larger
+   box around it and counts as a mismatch, even when its size is right.
 
 The repair round sends each failure back once, with the verifier's message: the run error, or "the bounding box is
 X mm while the description implies Y mm".
@@ -169,13 +170,20 @@ uv run python t2c.py submit --style pro            # one batch, 151 programs
 uv run python t2c.py spec                          # one batch, 302 size readings
 uv run python t2c.py fetch <batch_id>              # repeat per batch once it has ended
 uv run python t2c.py verify runs/<gen_batch> runs/<spec_batch>/spec.json
-uv run python t2c.py repair runs/<gen_batch>
-uv run python t2c.py report runs/<gen_batch> [runs/<repair_batch>]
+uv run python t2c.py recheck runs/<gen_batch> runs/<spec_batch>/spec.json      # the timeouts again, alone, 180 s
+uv run python t2c.py repair runs/<gen_batch>       # one batch, the programs that failed a check
+uv run python t2c.py fetch <repair_batch>          # once it has ended
+uv run python t2c.py verify runs/<repair_batch> runs/<spec_batch>/spec.json
+uv run python t2c.py recheck runs/<repair_batch> runs/<spec_batch>/spec.json
+uv run python t2c.py report runs/<gen_batch> [runs/<repair_batch>]             # the first batch alone: no "after" row
 ```
 
 The API key is read from `%USERPROFILE%/.anthropic/text2cad_api.env` and passed to the client only. Generated code
 runs on your machine: the allow-list blocks every import except `cadquery` and `math`, and the builtins that reach
-files, the OS or dynamic code. Read `safety_problem()` in `t2c.py` before running other people's outputs.
+files, the OS or dynamic code. It is a filter (`safety_problem()` in `t2c.py`), not a sandbox: CadQuery itself still
+writes files (`cq.exporters.export`) and leads to the OS (`cq.exporters.os`), and only the run time has a limit, not
+the memory. Run programs from people you do not trust, here or through the API below, only in a container or a virtual
+machine with a memory limit, no way out to the network and no credentials inside.
 
 ### Serve the verifiers as an API
 
@@ -205,9 +213,9 @@ Expected sizes: 132 of 151 parts got a size from both descriptions, and the two 
 - **Noise.** The same 151 prompts, generated twice, differ by 2 run failures and 1 size mismatch. One repair round
   took the failures from 7 to 1 (pro) and from 11 to 1 (geo), well outside that.
 - **By level.** L1 (60 simple parts) almost never fails; what fails is L2 and L3 (sweeps, lofts, patterns).
-- **Timeouts were the machine, not the model.** The first checks ran while another job held the CPU: 66 programs
-  timed out at 60 s, and 64 of them ran fine when re-run alone with a 180 s limit (`t2c.py recheck`). The table uses
-  the re-run results; a run that still timed out at 180 s counts as a failure.
+- **Most timeouts were the machine, not the model.** The first checks ran while another job held the CPU: 66 programs
+  timed out at 60 s. Re-run alone with a 180 s limit (`t2c.py recheck`), 64 of them finished: 62 left a valid solid and
+  2 did not. The table uses the re-run results; a run that still timed out at 180 s counts as a failure.
 - **One failure is the kernel's.** `L2_35` asks for two 20 mm bores whose axes are 10 mm apart. Cut in the order X, Y
   the solid is not valid; cut in the order Y, X it is, with the right volume. Both Opus programs were correct, and the
   table counts them as failures.
@@ -230,7 +238,8 @@ sizes wrong.
 - The size verifier checks one thing: the overall box. `t2c.py report` therefore also lists parts in several pieces
   whose text asks for one, and a wrong number or diameter of round holes where both texts fix it (125 of 151 parts,
   `data/features.json`, read from the texts by a model). The position and depth of a hole, slots and pockets are still
-  not checked.
+  not checked. The verdicts in `results/` are older than the hole measurement, so `report` prints "round holes not
+  measured" for them; `verify` run again on a copy of the batch folder adds it.
 - The expected size is a model's reading of the text, not a measurement. Agreement between two separately written
   descriptions makes a misreading less likely, not impossible. A hand check of six agreed sizes, two per level,
   found all six right (seed 20261008).
@@ -271,8 +280,8 @@ by the shape it is 9.
 **What went wrong along the way, and what it taught.**
 
 - *A timeout is not a verdict.* The first checks ran while another job held the CPU. 66 programs timed out at 60
-  seconds, and 64 of them ran fine alone at 180 seconds. A verifier's time budget has to be part of its definition,
-  or a busy machine reads as a weak model.
+  seconds. Run again alone with 180 seconds, 64 of them finished: 62 left a valid solid and 2 did not. A verifier's
+  time budget has to be part of its definition, or a busy machine reads as a weak model.
 - *A feedback signal is not an independent test.* The size feedback told the model the expected box, so "size match
   after repair" is measured by the check that guided the fix. It shows the model can act on the feedback. It does
   not show the rest of the part is right; that needs the ground truth, which is not public.
@@ -478,7 +487,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
 const sorted = a => [...a].sort((x, y) => x - y);
-const close = (got, exp) => { const g = sorted(got), e = sorted(exp); return g.every((v, i) => Math.abs(v - e[i]) <= Math.max(0.5, 0.02 * e[i])); };
+const close = (got, exp) => { const g = sorted(got), e = sorted(exp); return g.every((v, i) => Math.abs(v - e[i]) <= Math.max(0.5, 0.02 * e[i]) + 1e-9); };  // as near() in t2c.py
 const expected = pid => { const s = D.spec[pid]; return s && s.agree ? s.bbox : null; };
 const fmt = b => b.map(x => +(+x).toFixed(2)).join(" × ") + " mm";
 function judge(v, exp) {
@@ -489,6 +498,8 @@ function judge(v, exp) {
 }
 const latest = (st, pid) => D.repair[st].verdict[pid] || D.gen[st].verdict[pid];
 const firstWrong = (st, pid) => { const j = judge(D.gen[st].verdict[pid], expected(pid)); return j.run !== "ok" || j.size === "bad"; };
+const notRepaired = pid => "Only parts that failed a check on the first attempt were repaired (7 pro, 11 geo of 151). This part " +
+  (expected(pid) ? "passed both checks." : "passed the execution check and has no agreed size to check.");
 const ids = Object.keys(D.prompts.pro);
 
 function tally(st, run) {
@@ -541,7 +552,7 @@ function select(pid) {
     line("After repair", !hasRep ? `<span style="color:var(--muted)">not needed</span>` : r.box ? `<span class="mono">${fmt(r.box)}</span>` : `<span style="color:var(--bad)">${esc(r.err || r.text)}</span>`) +
     line("Prompt style", S.style === "pro" ? "step-by-step procedure" : "geometric description");
   for (const b of [document.querySelector('#tabs [data-v="repair"]'), document.querySelector('#viewSeg [data-v="repair"]')]) {
-    b.disabled = !hasRep; b.title = hasRep ? "" : "Only parts that failed a check on the first attempt were repaired (7 pro, 11 geo of 151). This part passed both checks.";
+    b.disabled = !hasRep; b.title = hasRep ? "" : notRepaired(pid);
   }
   if (S.tab === "repair" && !hasRep) S.tab = "prompt";
   if (S.view === "repair" && !hasRep) setView("gen"); else load();
@@ -563,7 +574,8 @@ $("tabs").onclick = e => { const b = e.target.closest("button"); if (b && !b.dis
 
 function seg(id, key, after) { $(id).onclick = e => { const b = e.target.closest("button"); if (!b) return;
   S[key] = b.dataset.v; $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); after(); }; }
-seg("styleSeg", "style", renderList); seg("levelSeg", "level", renderList);
+// the same part stays selected, but its program and verdicts belong to the other style now
+seg("styleSeg", "style", () => { const pid = S.pid; renderList(); if (S.pid === pid) select(pid); }); seg("levelSeg", "level", renderList);
 function setView(v) { S.view = v; $("viewSeg").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.v === v)); load(); }
 $("viewSeg").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) setView(b.dataset.v); };
 $("search").oninput = e => { S.q = e.target.value; renderList(); };
@@ -585,13 +597,13 @@ const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 function clear() { for (const m of [mesh, edges]) if (m) { scene.remove(m); m.geometry.dispose(); } mesh = edges = null; }
 function load() {
   clear(); const keyName = `${S.view}_${S.style}_${S.pid}`;
-  if (S.view === "repair" && !D.repair[S.style].code[S.pid]) { $("vmsg").textContent = "Only parts that failed a check on the first attempt were repaired (7 pro, 11 geo of 151). This part passed both checks."; return; }
+  if (S.view === "repair" && !D.repair[S.style].code[S.pid]) { $("vmsg").textContent = notRepaired(S.pid); return; }
   if (!STL.has(keyName)) { const v = D[S.view][S.style].verdict[S.pid];
     $("vmsg").textContent = v && v.stage !== "ok" ? "This program does not build a valid solid, so there is nothing to show." : "No 3D model was rendered for this program."; return; }
   $("vmsg").textContent = "Loading…";
   new STLLoader().load(`stl/${keyName}.stl`, geo => {
     if (keyName !== `${S.view}_${S.style}_${S.pid}`) return;
-    $("vmsg").textContent = ""; geo.rotateX(-Math.PI / 2); geo.computeVertexNormals(); geo.center(); geo.computeBoundingSphere();
+    clear(); $("vmsg").textContent = ""; geo.rotateX(-Math.PI / 2); geo.computeVertexNormals(); geo.center(); geo.computeBoundingSphere();
     mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: dark ? 0x9fb4e6 : 0x5b7fd1, metalness: 0.15, roughness: 0.45 }));
     edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: dark ? 0x0f1013 : 0x1b2a4a, transparent: true, opacity: 0.35 }));
     scene.add(mesh, edges);

@@ -30,8 +30,8 @@ by the shape it is 9.
 **What went wrong along the way, and what it taught.**
 
 - *A timeout is not a verdict.* The first checks ran while another job held the CPU. 66 programs timed out at 60
-  seconds, and 64 of them ran fine alone at 180 seconds. A verifier's time budget has to be part of its definition,
-  or a busy machine reads as a weak model.
+  seconds. Run again alone with 180 seconds, 64 of them finished: 62 left a valid solid and 2 did not. A verifier's
+  time budget has to be part of its definition, or a busy machine reads as a weak model.
 - *A feedback signal is not an independent test.* The size feedback told the model the expected box, so "size match
   after repair" is measured by the check that guided the fix. It shows the model can act on the feedback. It does
   not show the rest of the part is right; that needs the ground truth, which is not public.
