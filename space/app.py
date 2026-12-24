@@ -142,7 +142,7 @@ with gr.Blocks(title="text2cad-verifier") as demo:
         go.click(run_stored, [part, style, which], [live, view])
     with gr.Tab("Try your own CadQuery"):
         gr.Markdown("Paste a program that assigns the part to `result`. Only `cadquery` and `math` may be imported; "
-                    "file, OS and dynamic-code builtins are refused before anything runs.")
+                    "file, OS and dynamic-code builtins are refused before anything runs. This is a filter, not a sandbox.")
         src = gr.Code(value="import cadquery as cq\nresult = cq.Workplane('XY').box(40, 20, 10).faces('>Z').hole(6)",
                       language="python", label="CadQuery program")
         exp = gr.Textbox(label="Expected size in mm, optional (three numbers, any order)", placeholder="40, 20, 10")

@@ -113,9 +113,13 @@ def safety_problem(src: str) -> str | None:
 
 
 CHECKER = r'''
-import contextlib, json, math, os, sys
+import json, math, os, sys
 import cadquery as cq
 from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+# standard output goes nowhere, while the program runs and while its result is measured; the parent process gets the verdict only
+verdict = os.fdopen(os.dup(1), "w", 1)
+os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
 
 
 def round_holes(shape):
@@ -180,13 +184,12 @@ ns = {"cq": cq, "__name__": "generated"}
 src = open(sys.argv[1], encoding="utf-8").read()
 out = {}
 try:
-    with open(os.devnull, "w") as null, contextlib.redirect_stdout(null):  # only the verdict goes to the parent process
-        exec(compile(src, "generated.py", "exec"), ns)
+    exec(compile(src, "generated.py", "exec"), ns)
 except Exception as e:
-    print(json.dumps({"stage": "run", "error": f"{type(e).__name__}: {e}"[:400]})); sys.exit(0)
+    print(json.dumps({"stage": "run", "error": f"{type(e).__name__}: {e}"[:400]}), file=verdict); sys.exit(0)
 res = ns.get("result")
 if res is None:
-    print(json.dumps({"stage": "result", "error": "no variable named result"})); sys.exit(0)
+    print(json.dumps({"stage": "result", "error": "no variable named result"}), file=verdict); sys.exit(0)
 try:
     shape = res.val() if isinstance(res, cq.Workplane) and len(res.vals()) == 1 else (
         cq.Compound.makeCompound([v for v in res.vals() if isinstance(v, cq.Shape)]) if isinstance(res, cq.Workplane) else res)
@@ -209,7 +212,7 @@ if out["stage"] == "ok":
         out["holes"] = round_holes(shape)
     except Exception as e:  # a reading that fails must not turn a good part into a failed one
         out["holes_error"] = f"{type(e).__name__}: {e}"[:200]
-print(json.dumps(out))
+print(json.dumps(out), file=verdict)
 '''
 
 
@@ -484,6 +487,9 @@ def main() -> int:
         assert (tiny["stage"], tiny["volume"]) == ("ok", 0.0), tiny  # 0.000125 mm3 is positive
         forged = run_program("print('{\"stage\": \"ok\"}')\nraise SystemExit")
         assert forged["stage"] == "crash", forged  # a printed line is not the verdict
+        late = run_program("import cadquery as cq\nclass W(cq.Workplane):\n    def vals(self):\n"
+                           "        cq.exporters.os.write(1, b'{\"stage\": \"ok\"}')\n        raise SystemExit\nresult = W().box(1, 2, 3)")
+        assert late["stage"] == "crash", late  # nor is one written past print(), while the result is measured
         ids = [i for i, _ in prompts("pro", None)]
         assert len(ids) == len(set(ids)) == 151, (len(ids), len(set(ids)))
         assert dims_close([30, 10, 20], [10.1, 20, 29.5]) and not dims_close([10, 20, 30], [10, 20, 40])
@@ -505,6 +511,7 @@ def main() -> int:
         rows = {"L1_2": {**jig, "id": "L1_2"}, "L1_4": {**halves, "id": "L1_4"}}  # L1_2 asks for one hole, L1_4 for one body
         assert feature_check(rows) == {"built": 2, "pieces": ["L1_4"], "counted": 2, "holes": ["L1_2"], "unread": []}
         asked = json.loads((ROOT / "data" / "features.json").read_text(encoding="utf-8"))["holes"]
+        assert all(sum(h["d"].values()) <= h["n"] for h in asked.values()), "a counterbore is one stated hole, 10+20"
         assert holes_close([[10.0, 20.0]], asked["L1_25"]) and not holes_close([[10.0]], asked["L1_25"])  # the counterbore left out
         assert holes_close([[10.0], [30.0]], asked["L2_7"]) and not holes_close([[10.0, 30.0], [8.0]], asked["L2_7"])  # not one stepped
         assert not holes_close([[10.0, 10.05], [8.0]], asked["L1_16"])  # two walls of one hole are not two 10 mm holes
