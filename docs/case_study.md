@@ -29,9 +29,10 @@ by the shape it is 9.
 
 **What went wrong along the way, and what it taught.**
 
-- *A timeout is not a verdict.* The first checks ran while another job held the CPU. 66 programs timed out at 60
-  seconds. Run again alone with 180 seconds, 64 of them finished: 62 left a valid solid and 2 did not. A verifier's
-  time budget has to be part of its definition, or a busy machine reads as a weak model.
+- *A timeout is not a verdict.* The first checks ran while another job held the CPU. 66 programs of the three generation
+  runs (two on the procedure text, one on the geometric) timed out at 60 seconds. Run again alone with 180 seconds, 64
+  of them finished: 62 left a valid solid and 2 did not. A verifier's time budget has to be part of its definition, or a
+  busy machine reads as a weak model.
 - *A feedback signal is not an independent test.* The size feedback told the model the expected box, so "size match
   after repair" is measured by the check that guided the fix. It shows the model can act on the feedback. It does
   not show the rest of the part is right; that needs the ground truth, which is not public.
@@ -106,4 +107,4 @@ prompts, decoded. Opus 5.5, counted on those prompts only:
 **Cost** is computed, not read from the billing console: the token counts in each `results/<batch>/usage.json` times
 the Message Batches prices per million input / output tokens (half of list price: Opus 5.5 $2 / $10, Sonnet 5.5
 $1 / $5, Haiku 4.5 $0.50 / $2.50; Anthropic price table as of 2026-09-25). The 13 batches of 2026-10-10 come to
-$5.29; the 7 Opus batches of 2026-10-08, the same way, to $5.14.
+$5.29; the 6 Opus batches of 2026-10-08, the same way, to $5.10.

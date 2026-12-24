@@ -51,9 +51,10 @@ uv run python t2c.py report runs/<gen_batch> [runs/<repair_batch>]             #
 The API key is read from `%USERPROFILE%/.anthropic/text2cad_api.env` and passed to the client only. Generated code
 runs on your machine: the allow-list blocks every import except `cadquery` and `math`, and the builtins that reach
 files, the OS or dynamic code. It is a filter (`safety_problem()` in `t2c.py`), not a sandbox: CadQuery itself still
-writes files (`cq.exporters.export`) and leads to the OS (`cq.exporters.os`), and only the run time has a limit, not
-the memory. Run programs from people you do not trust, here or through the API below, only in a container or a virtual
-machine with a memory limit, no way out to the network and no credentials inside.
+writes files (`cq.exporters.export`) and leads to the OS (`cq.exporters.os`), only the run time has a limit, not the
+memory, and a program written to cheat can still fake its size. Run programs from people you do not trust, whether here,
+through the API below or in a copy of the Hugging Face Space (`space/app.py`), only in a container or a virtual machine
+with a memory limit, no way out to the network and no credentials inside.
 
 ### Serve the verifiers as an API
 
@@ -83,13 +84,14 @@ Expected sizes: 132 of 151 parts got a size from both descriptions, and the two 
 - **Noise.** The same 151 prompts, generated twice, differ by 2 run failures and 1 size mismatch. One repair round
   took the failures from 7 to 1 (pro) and from 11 to 1 (geo), well outside that.
 - **By level.** L1 (60 simple parts) almost never fails; what fails is L2 and L3 (sweeps, lofts, patterns).
-- **Most timeouts were the machine, not the model.** The first checks ran while another job held the CPU: 66 programs
-  timed out at 60 s. Re-run alone with a 180 s limit (`t2c.py recheck`), 64 of them finished: 62 left a valid solid and
-  2 did not. The table uses the re-run results; a run that still timed out at 180 s counts as a failure.
+- **Most timeouts were the machine, not the model.** The first checks ran while another job held the CPU: 66 programs of
+  the three generation runs timed out at 60 s. Re-run alone with a 180 s limit (`t2c.py recheck`), 64 of them finished:
+  62 left a valid solid and 2 did not. The table uses the re-run results; a run that still timed out at 180 s counts as
+  a failure.
 - **One failure is the kernel's.** `L2_35` asks for two 20 mm bores whose axes are 10 mm apart. Cut in the order X, Y
   the solid is not valid; cut in the order Y, X it is, with the right volume. Both Opus programs were correct, and the
   table counts them as failures.
-- **Cost.** 7 batches, about 0.30 M input and 0.45 M output tokens, about $5 at Batch API prices.
+- **Cost.** 6 batches, about 0.30 M input and 0.45 M output tokens, about $5 at Batch API prices.
 - **Files.** `results/<batch id>/` holds each run's generated programs, `verify.jsonl` (one row per program) and
   usage; the spec batch holds `spec.json`. `uv run python t2c.py report results/<generation> results/<repair>`
   reproduces the table without any API call.
@@ -107,9 +109,10 @@ sizes wrong.
 
 - The size verifier checks one thing: the overall box. `t2c.py report` therefore also lists parts in several pieces
   whose text asks for one, and a wrong number or diameter of round holes where both texts fix it (125 of 151 parts,
-  `data/features.json`, read from the texts by a model). The position and depth of a hole, slots and pockets are still
-  not checked. The verdicts in `results/` are older than the hole measurement, so `report` prints "round holes not
-  measured" for them; `verify` run again on a copy of the batch folder adds it.
+  `data/features.json`, read from the texts by a model). The position and depth of a hole, a step in it that no text
+  asks for (a counterbore too many), slots and pockets are still not checked. The verdicts in `results/` are older than
+  the hole measurement, so `report` prints "round holes not measured" for them; `verify` run again on a copy of the
+  batch folder adds it.
 - The expected size is a model's reading of the text, not a measurement. Agreement between two separately written
   descriptions makes a misreading less likely, not impossible. A hand check of six agreed sizes, two per level,
   found all six right (seed 20261008).
