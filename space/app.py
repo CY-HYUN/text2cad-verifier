@@ -78,7 +78,7 @@ def render(src: str) -> str | None:
     (d / "render.py").write_text(RENDER, encoding="utf-8")
     try:
         subprocess.run([sys.executable, "-I", str(d / "render.py"), str(d / "gen.py"), str(d / "part.stl")],
-                       capture_output=True, timeout=t2c.TIMEOUT_S, cwd=d)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=t2c.TIMEOUT_S, cwd=d)
     except subprocess.TimeoutExpired:
         return None
     return str(d / "part.stl") if (d / "part.stl").exists() else None
@@ -88,8 +88,9 @@ def show_part(pid: str, style: str):
     expected = expected_of(pid)
     gen, rep = verdict_of("gen", style, pid), verdict_of("repair", style, pid)
     repaired = code_of("repair", style, pid)
+    passed = "passed both checks" if expected else "passed the execution check, no agreed size to check"
     record = (f"**First attempt:** {verdict_text(gen, expected)}\n\n"
-              f"**After one repair round:** {verdict_text(rep, expected) if repaired else 'not needed (first attempt passed both checks)'}\n\n"
+              f"**After one repair round:** {verdict_text(rep, expected) if repaired else f'not needed (first attempt {passed})'}\n\n"
               f"**Expected size (two readings of the text agree):** {expected if expected else 'none'}")
     return PROMPTS[style].get(pid, ""), code_of("gen", style, pid), repaired, record
 

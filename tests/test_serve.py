@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import t2c  # noqa: E402
 from serve import app  # noqa: E402
 
 client = TestClient(app)
@@ -16,7 +17,10 @@ def test_box_runs_and_matches_size():
     assert r.status_code == 200 and r.json()["ok"] and r.json()["size_match"] is True
 
 
-def test_unsafe_import_is_refused_before_running():
+def test_unsafe_import_is_refused_before_running(monkeypatch):
+    def no_run(*args, **kwargs):
+        raise AssertionError("the program was started")
+    monkeypatch.setattr(t2c.subprocess, "run", no_run)
     r = client.post("/verify", json={"code": "import os\nresult = None"})
     assert r.status_code == 200 and r.json()["stage"] == "safety" and not r.json()["ok"]
 

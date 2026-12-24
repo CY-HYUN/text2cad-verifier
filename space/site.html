@@ -259,7 +259,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
 const sorted = a => [...a].sort((x, y) => x - y);
-const close = (got, exp) => { const g = sorted(got), e = sorted(exp); return g.every((v, i) => Math.abs(v - e[i]) <= Math.max(0.5, 0.02 * e[i])); };
+const close = (got, exp) => { const g = sorted(got), e = sorted(exp); return g.every((v, i) => Math.abs(v - e[i]) <= Math.max(0.5, 0.02 * e[i]) + 1e-9); };  // as near() in t2c.py
 const expected = pid => { const s = D.spec[pid]; return s && s.agree ? s.bbox : null; };
 const fmt = b => b.map(x => +(+x).toFixed(2)).join(" × ") + " mm";
 function judge(v, exp) {
@@ -270,6 +270,8 @@ function judge(v, exp) {
 }
 const latest = (st, pid) => D.repair[st].verdict[pid] || D.gen[st].verdict[pid];
 const firstWrong = (st, pid) => { const j = judge(D.gen[st].verdict[pid], expected(pid)); return j.run !== "ok" || j.size === "bad"; };
+const notRepaired = pid => "Only parts that failed a check on the first attempt were repaired (7 pro, 11 geo of 151). This part " +
+  (expected(pid) ? "passed both checks." : "passed the execution check and has no agreed size to check.");
 const ids = Object.keys(D.prompts.pro);
 
 function tally(st, run) {
@@ -322,7 +324,7 @@ function select(pid) {
     line("After repair", !hasRep ? `<span style="color:var(--muted)">not needed</span>` : r.box ? `<span class="mono">${fmt(r.box)}</span>` : `<span style="color:var(--bad)">${esc(r.err || r.text)}</span>`) +
     line("Prompt style", S.style === "pro" ? "step-by-step procedure" : "geometric description");
   for (const b of [document.querySelector('#tabs [data-v="repair"]'), document.querySelector('#viewSeg [data-v="repair"]')]) {
-    b.disabled = !hasRep; b.title = hasRep ? "" : "Only parts that failed a check on the first attempt were repaired (7 pro, 11 geo of 151). This part passed both checks.";
+    b.disabled = !hasRep; b.title = hasRep ? "" : notRepaired(pid);
   }
   if (S.tab === "repair" && !hasRep) S.tab = "prompt";
   if (S.view === "repair" && !hasRep) setView("gen"); else load();
@@ -344,7 +346,8 @@ $("tabs").onclick = e => { const b = e.target.closest("button"); if (b && !b.dis
 
 function seg(id, key, after) { $(id).onclick = e => { const b = e.target.closest("button"); if (!b) return;
   S[key] = b.dataset.v; $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); after(); }; }
-seg("styleSeg", "style", renderList); seg("levelSeg", "level", renderList);
+// the same part stays selected, but its program and verdicts belong to the other style now
+seg("styleSeg", "style", () => { const pid = S.pid; renderList(); if (S.pid === pid) select(pid); }); seg("levelSeg", "level", renderList);
 function setView(v) { S.view = v; $("viewSeg").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.v === v)); load(); }
 $("viewSeg").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) setView(b.dataset.v); };
 $("search").oninput = e => { S.q = e.target.value; renderList(); };
@@ -366,13 +369,13 @@ const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 function clear() { for (const m of [mesh, edges]) if (m) { scene.remove(m); m.geometry.dispose(); } mesh = edges = null; }
 function load() {
   clear(); const keyName = `${S.view}_${S.style}_${S.pid}`;
-  if (S.view === "repair" && !D.repair[S.style].code[S.pid]) { $("vmsg").textContent = "Only parts that failed a check on the first attempt were repaired (7 pro, 11 geo of 151). This part passed both checks."; return; }
+  if (S.view === "repair" && !D.repair[S.style].code[S.pid]) { $("vmsg").textContent = notRepaired(S.pid); return; }
   if (!STL.has(keyName)) { const v = D[S.view][S.style].verdict[S.pid];
     $("vmsg").textContent = v && v.stage !== "ok" ? "This program does not build a valid solid, so there is nothing to show." : "No 3D model was rendered for this program."; return; }
   $("vmsg").textContent = "Loading…";
   new STLLoader().load(`stl/${keyName}.stl`, geo => {
     if (keyName !== `${S.view}_${S.style}_${S.pid}`) return;
-    $("vmsg").textContent = ""; geo.rotateX(-Math.PI / 2); geo.computeVertexNormals(); geo.center(); geo.computeBoundingSphere();
+    clear(); $("vmsg").textContent = ""; geo.rotateX(-Math.PI / 2); geo.computeVertexNormals(); geo.center(); geo.computeBoundingSphere();
     mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: dark ? 0x9fb4e6 : 0x5b7fd1, metalness: 0.15, roughness: 0.45 }));
     edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: dark ? 0x0f1013 : 0x1b2a4a, transparent: true, opacity: 0.35 }));
     scene.add(mesh, edges);

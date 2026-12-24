@@ -7,7 +7,8 @@
     uv run python t2c.py spec                                # one batch: each part's overall size, read from both texts
     uv run python t2c.py fetch   <spec_batch_id>             # writes runs/<spec_batch_id>/spec.json
     uv run python t2c.py verify  runs/<batch_id> [runs/<spec_batch_id>/spec.json]   # run every program
-    uv run python t2c.py repair  runs/<batch_id>             # repair batch: failed runs and size mismatches
+    uv run python t2c.py recheck runs/<batch_id> runs/<spec_batch_id>/spec.json     # the timeouts again, alone, 180 s
+    uv run python t2c.py repair  runs/<batch_id>             # failed runs and size mismatches; fetch, verify, recheck it too
     uv run python t2c.py report  runs/<batch_id> [runs/<repair_id>]                 # before / after one repair
 
 Data: data/release.csv from huggingface.co/datasets/AICAD/Text2CAD-Bench (CC BY 4.0), the 30% preview
@@ -89,7 +90,9 @@ def code_block(text: str) -> str:
 
 def safety_problem(src: str) -> str | None:
     """Why this program must not run here, or None. Generated code runs on CY's laptop, so only
-    cadquery and math may be imported and no builtin that reaches files, the OS or dynamic code."""
+    cadquery and math may be imported and no builtin that reaches files, the OS or dynamic code.
+    A filter for what a model writes by mistake, not a sandbox: cadquery itself still leads to files and the OS
+    (cq.exporters.export, cq.exporters.os)."""
     try:
         tree = ast.parse(src)
     except SyntaxError as e:
@@ -110,7 +113,7 @@ def safety_problem(src: str) -> str | None:
 
 
 CHECKER = r'''
-import json, math, sys
+import contextlib, json, math, os, sys
 import cadquery as cq
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
@@ -177,7 +180,8 @@ ns = {"cq": cq, "__name__": "generated"}
 src = open(sys.argv[1], encoding="utf-8").read()
 out = {}
 try:
-    exec(compile(src, "generated.py", "exec"), ns)
+    with open(os.devnull, "w") as null, contextlib.redirect_stdout(null):  # only the verdict goes to the parent process
+        exec(compile(src, "generated.py", "exec"), ns)
 except Exception as e:
     print(json.dumps({"stage": "run", "error": f"{type(e).__name__}: {e}"[:400]})); sys.exit(0)
 res = ns.get("result")
@@ -188,14 +192,15 @@ try:
         cq.Compound.makeCompound([v for v in res.vals() if isinstance(v, cq.Shape)]) if isinstance(res, cq.Workplane) else res)
     solids = shape.Solids()
     bb = shape.BoundingBox()
+    volume = sum(s.Volume() for s in solids)
     out = {"stage": "ok", "solids": len(solids), "valid": bool(shape.isValid()),
-           "volume": round(sum(s.Volume() for s in solids), 3),
+           "volume": round(volume, 3),
            "bbox": [round(bb.xlen, 3), round(bb.ylen, 3), round(bb.zlen, 3)], "faces": len(shape.Faces())}
     if not solids:
         out.update(stage="geometry", error="no solid in result")
     elif not out["valid"]:
         out.update(stage="geometry", error="shape is not valid (BRepCheck)")
-    elif out["volume"] <= 0:
+    elif volume <= 0:
         out.update(stage="geometry", error="non-positive volume")
 except Exception as e:
     out = {"stage": "geometry", "error": f"{type(e).__name__}: {e}"[:400]}
@@ -236,16 +241,27 @@ SPEC_SYSTEM = (
 )
 
 
+def near(got: float, exp: float, floor: float) -> bool:
+    """Within 2% or the floor; the 1e-9 mm keeps an exact 2% inside (30.6 - 30 is a little more than 0.6 in floats)."""
+    return abs(got - exp) <= max(floor, 0.02 * exp) + 1e-9
+
+
 def dims_close(got, exp) -> bool:
-    """Extents compared sorted, so the part may lie in any orientation; 2% or 0.5 mm per axis."""
-    return all(abs(g - e) <= max(0.5, 0.02 * e) for g, e in zip(sorted(got), sorted(exp)))
+    """Extents compared sorted, so any axis may be the long one (a block turned by 45 degrees has a larger box and
+    fails); 2% or 0.5 mm per axis."""
+    return all(near(g, e, 0.5) for g, e in zip(sorted(got), sorted(exp)))
 
 
 def holes_close(got, exp) -> bool:
-    """The right number of round holes, and each stated diameter among their walls; 2% or 0.1 mm per diameter."""
-    walls = [d for hole in got for d in set(hole)]
-    return len(got) == exp["n"] and all(
-        sum(abs(w - float(d)) <= max(0.1, 0.02 * float(d)) for w in walls) >= k for d, k in exp["d"].items())
+    """The right number of round holes, and a hole of its own for each stated one: "10" is a hole with a 10 mm wall, "10+20"
+    one hole with both (a counterbore); 2% or 0.1 mm per diameter."""
+    stated = [[float(d) for d in key.split("+")] for key, k in exp["d"].items() for _ in range(k)]
+
+    def pair(stated, left) -> bool:  # a hole may fit two stated ones, so each fit is tried; equal holes only once
+        return not stated or any(
+            all(any(near(w, d, 0.1) for w in hole) for d in stated[0]) and pair(stated[1:], left[:i] + left[i + 1:])
+            for i, hole in enumerate(left) if hole not in left[:i])
+    return len(got) == exp["n"] and pair(stated, got)
 
 
 def spec_merge(run: Path) -> dict:
@@ -464,9 +480,14 @@ def main() -> int:
         assert bad["stage"] != "ok", bad
         none = run_program("import cadquery as cq\nx = 1")
         assert none["stage"] == "result", none
+        tiny = run_program("import cadquery as cq\nresult = cq.Workplane().box(0.05, 0.05, 0.05)")
+        assert (tiny["stage"], tiny["volume"]) == ("ok", 0.0), tiny  # 0.000125 mm3 is positive
+        forged = run_program("print('{\"stage\": \"ok\"}')\nraise SystemExit")
+        assert forged["stage"] == "crash", forged  # a printed line is not the verdict
         ids = [i for i, _ in prompts("pro", None)]
         assert len(ids) == len(set(ids)) == 151, (len(ids), len(set(ids)))
         assert dims_close([30, 10, 20], [10.1, 20, 29.5]) and not dims_close([10, 20, 30], [10, 20, 40])
+        assert dims_close([10, 20, 30.6], [10, 20, 30]) and not dims_close([10, 20, 30.61], [10, 20, 30])  # exactly 2% is inside
         jig = run_program(  # two counterbored holes, a keyed bore and a cross hole in four pieces; not holes: slot, ring groove, rounds
             "import cadquery as cq\n"
             "p = cq.Workplane().box(100, 60, 20).edges('|Z').fillet(8)\n"
@@ -479,12 +500,16 @@ def main() -> int:
         halves = run_program("import cadquery as cq\nresult = cq.Workplane().box(20, 20, 10).faces('>Z').workplane().hole(10)"
                              ".cut(cq.Workplane().box(1, 30, 20))")
         assert (halves["solids"], halves["holes"]) == (2, []), halves
-        assert holes_close(jig["holes"], {"n": 7, "d": {"6": 2, "12": 2}}) and not holes_close(jig["holes"][:6], {"n": 7, "d": {}})
+        assert holes_close(jig["holes"], {"n": 7, "d": {"6+12": 2}}) and not holes_close(jig["holes"][:6], {"n": 7, "d": {}})
         assert not holes_close(jig["holes"], {"n": 7, "d": {"8": 1}})
         rows = {"L1_2": {**jig, "id": "L1_2"}, "L1_4": {**halves, "id": "L1_4"}}  # L1_2 asks for one hole, L1_4 for one body
         assert feature_check(rows) == {"built": 2, "pieces": ["L1_4"], "counted": 2, "holes": ["L1_2"], "unread": []}
-        asked = json.loads((ROOT / "data" / "features.json").read_text(encoding="utf-8"))["holes"]["L1_25"]
-        assert holes_close([[10.0, 20.0]], asked) and not holes_close([[10.0]], asked), asked  # the counterbore left out
+        asked = json.loads((ROOT / "data" / "features.json").read_text(encoding="utf-8"))["holes"]
+        assert holes_close([[10.0, 20.0]], asked["L1_25"]) and not holes_close([[10.0]], asked["L1_25"])  # the counterbore left out
+        assert holes_close([[10.0], [30.0]], asked["L2_7"]) and not holes_close([[10.0, 30.0], [8.0]], asked["L2_7"])  # not one stepped
+        assert not holes_close([[10.0, 10.05], [8.0]], asked["L1_16"])  # two walls of one hole are not two 10 mm holes
+        assert holes_close([[10.0, 20.0], [10.0]], asked["L2_10"]) and not holes_close([[10.0], [10.0]], asked["L2_10"])
+        assert holes_close([[10.0, 20.0], [10.0, 30.0]], {"n": 2, "d": {"10": 1, "20": 1}})  # 10 must leave the first to 20
         garbled = {s: {cid for cid, t in prompts(s, None) if "�" in t} for s in ("pro", "geo")}
         fixed = {s: {cid for cid, _ in fix_encoding_rows(s, None)} for s in ("pro", "geo")}
         assert fixed == garbled and (len(fixed["pro"]), len(fixed["geo"])) == (30, 12), {s: len(v) for s, v in fixed.items()}

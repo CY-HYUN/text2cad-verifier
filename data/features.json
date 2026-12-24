@@ -1,5 +1,5 @@
 {
- "note": "Read from the pro and the geo text of each part by claude-opus-5-6 on 2026-12-23, one reader for both texts. holes: the number of round holes (openings of one solid whose wall covers more than about 190 degrees) and the diameters in mm that both texts state, counterbores included (not L2_36, where one text asks for a countersink); a part whose texts fix no number is absent. several_bodies: parts whose text asks for more than one body, and L1_1, whose pro text cuts the part into six.",
+ "note": "Read from the pro and the geo text of each part by claude-opus-5-6 on 2026-12-23, one reader for both texts. holes: the number of round holes (openings of one solid whose wall covers more than about 190 degrees) and the diameters in mm that both texts state, counterbores included as one hole, 10+20, grouped on 2026-12-24 (not L2_36, where one text asks for a countersink); a part whose texts fix no number is absent. several_bodies: parts whose text asks for more than one body, and L1_1, whose pro text cuts the part into six.",
  "several_bodies": [
   "L1_1",
   "L1_19",
@@ -32,7 +32,7 @@
   "L1_22": {"n": 1, "d": {"20": 1}},
   "L1_23": {"n": 0, "d": {}},
   "L1_24": {"n": 0, "d": {}},
-  "L1_25": {"n": 1, "d": {"10": 1, "20": 1}},
+  "L1_25": {"n": 1, "d": {"10+20": 1}},
   "L1_26": {"n": 0, "d": {}},
   "L1_27": {"n": 0, "d": {}},
   "L1_28": {"n": 0, "d": {}},
@@ -51,7 +51,7 @@
   "L1_41": {"n": 4, "d": {"10": 4}},
   "L1_42": {"n": 0, "d": {}},
   "L1_43": {"n": 0, "d": {}},
-  "L1_44": {"n": 1, "d": {"20": 1, "30": 1}},
+  "L1_44": {"n": 1, "d": {"20+30": 1}},
   "L1_45": {"n": 0, "d": {}},
   "L1_46": {"n": 0, "d": {}},
   "L1_47": {"n": 0, "d": {}},
@@ -76,7 +76,7 @@
   "L2_7": {"n": 2, "d": {"30": 1, "10": 1}},
   "L2_8": {"n": 0, "d": {}},
   "L2_9": {"n": 1, "d": {"50": 1}},
-  "L2_10": {"n": 2, "d": {"10": 2, "20": 1}},
+  "L2_10": {"n": 2, "d": {"10": 1, "10+20": 1}},
   "L2_11": {"n": 3, "d": {"10": 2}},
   "L2_12": {"n": 3, "d": {"5": 3}},
   "L2_13": {"n": 12, "d": {}},
