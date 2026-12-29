@@ -56,6 +56,13 @@ memory, and a program written to cheat can still fake its size. Run programs fro
 through the API below or in a copy of the Hugging Face Space (`space/app.py`), only in a container or a virtual machine
 with a memory limit, no way out to the network and no credentials inside.
 
+On a Windows 11 build with [process isolation](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md)
+(24H2 from 26100.9278, 25H2 from 26200.9278) and the Codex CLI installed, set `T2C_BOX` to the path of its `codex.exe` and every
+program runs in that box: it can read Python and this environment, write only its own temporary folder, and reach no
+network. No administrator rights are needed. Measured on 2026-12-29 on one laptop: a program that lists the home folder
+passes the filter and is stopped by the box, and 12 published programs drawn at random gave the same result with and
+without it. The box sets no memory limit, so programs from strangers still belong in a container.
+
 ### Serve the verifiers as an API
 
 `serve.py` puts both checks behind HTTP (FastAPI, Pydantic validation, OpenAPI docs at `/docs`); no model is called.

@@ -24,6 +24,7 @@ import codecs
 import csv
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -216,6 +217,23 @@ print(json.dumps(out), file=verdict)
 '''
 
 
+def in_box(cmd: list[str], d: str) -> dict:
+    """What subprocess.run needs to start one program. With T2C_BOX=<path of codex.exe>, Windows 11 process isolation, started
+    by the Codex CLI, lets it read Python and this venv, write only its own folder, and reach no network.
+    shortcut: this box sets no memory limit (microsoft/mxc#1498); programs from strangers still need a container."""
+    if not (box := os.environ.get("T2C_BOX")):
+        return {"args": cmd}
+    reads = ",".join(f'{json.dumps(Path(p).as_posix(), ensure_ascii=False)}="read"' for p in sorted({sys.prefix, sys.base_prefix}))
+    profile = (f'permissions.t2c={{filesystem={{":minimal"="read",{reads},":workspace_roots"={{"."="write"}}}},'
+               'network={enabled=false}}')
+    fonts = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ezdxf"
+    if fonts.exists():  # cadquery loads this font list on import; without it every program builds the list again
+        shutil.copytree(fonts, Path(d) / "ezdxf")
+    env = {k: os.environ[k] for k in ("SYSTEMROOT", "SYSTEMDRIVE", "PATH", "USERPROFILE", "LOCALAPPDATA", "APPDATA") if k in os.environ}
+    return {"args": [box, "-c", "windows.sandbox=mxc", "-c", profile, "sandbox", "-P", "t2c", "-C", d, "--", *cmd],
+            "env": env | {"TEMP": d, "TMP": d, "XDG_CACHE_HOME": d}}
+
+
 def run_program(src: str) -> dict:
     problem = safety_problem(src)
     if problem:
@@ -225,7 +243,7 @@ def run_program(src: str) -> dict:
         prog.write_text(src, encoding="utf-8")
         checker.write_text(CHECKER, encoding="utf-8")
         try:
-            p = subprocess.run([sys.executable, "-I", str(checker), str(prog)], capture_output=True, text=True,
+            p = subprocess.run(**in_box([sys.executable, "-I", str(checker), str(prog)], d), capture_output=True, text=True,
                                timeout=TIMEOUT_S, cwd=d)
         except subprocess.TimeoutExpired:
             return {"stage": "timeout", "error": f"no result in {TIMEOUT_S} s"}
@@ -522,6 +540,11 @@ def main() -> int:
         assert fixed == garbled and (len(fixed["pro"]), len(fixed["geo"])) == (30, 12), {s: len(v) for s, v in fixed.items()}
         assert all("�" not in t for _, t in fix_encoding_rows("pro", None)), "GBK decode left U+FFFD in a pro prompt"
         global TIMEOUT_S
+        if os.environ.get("T2C_BOX"):  # the filter lets this program through, so only the box can stop it
+            peek = run_program("import cadquery as cq\n"
+                               f"result = cq.Workplane().box(len(cq.exporters.os.listdir('{Path.home().as_posix()}')), 1, 1)")
+            assert peek["stage"] == "run" and "PermissionError" in peek["error"], peek
+            print("box: a program that lists the home folder is stopped")
         slow = "import cadquery as cq\nfor i in range(30000000):\n    pass\nresult = cq.Workplane().box(1, 1, 1)"
         TIMEOUT_S = 1
         short = run_program(slow)["stage"]
